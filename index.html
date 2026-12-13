@@ -460,7 +460,7 @@ h5{margin:1.4rem 0 .6rem;font-family:var(--cin);letter-spacing:.15em;font-size:.
 
 <noscript><p style="color:#fff;padding:2rem">Ative o JavaScript para abrir o livro.</p></noscript>
 
-<script>/* =====================================================================
+<script id="xc">/* =====================================================================
    content.js — TODO o conteúdo do livro.
    Você NÃO precisa editar este arquivo na mão: use o painel (Ctrl+Shift+E
    ou toque 5x no cantinho inferior esquerdo) e clique em "Publicar".
@@ -2113,6 +2113,27 @@ ${wheel(158, 156)}${wheel(488, 156)}
   const order = ['capa', 'carta', 'quem', 'timeline', 'filme', 'historia', 'vinil', 'chat', 'estrada', 'ignicao', 'drift', 'cars3d', 'textinhos', 'tarot', 'ritual', 'ritual2', 'op', 'dossie', 'sanidade', 'jack', 'dark', 'oath', 'starry', 'flux', 'motivos', 'seeu', 'quiz', 'raspa', 'frases', 'lirios', 'galeria', 'video', 'cartinha', 'prometo', 'promessa', 'final'];
   pages.sort((a, b) => { const k = (q) => { const i = order.indexOf(q.id.slice(2)); return i < 0 ? 99 : i; }; return k(a) - k(b); });
 })();
+
+/* ---- v7: publicação automática ao editar ---- */
+window.addEventListener('load', () => {
+  const S = window.State; if (!S || !window.Store) return;
+  const g = () => (S.content.meta.github || {}), ready = () => Store.token() && g().owner && g().repo;
+  const on = () => { try { return localStorage.getItem('livro.auto') !== '0'; } catch (e) { return true; } };
+  const pill = document.createElement('div');
+  pill.style.cssText = 'position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9999;background:#000c;color:#fff;border:1px solid #c9a7ff88;border-radius:20px;padding:8px 14px;font:13px system-ui;display:none;max-width:90vw;text-align:center';
+  document.body.appendChild(pill);
+  let tm, busy = false, again = false, hide;
+  const say = (t, keep) => { pill.textContent = t; pill.style.display = 'block'; clearTimeout(hide); if (!keep) hide = setTimeout(() => pill.style.display = 'none', 6000); };
+  pill.onclick = () => { try { localStorage.setItem('livro.auto', on() ? '0' : '1'); } catch (e) {} say(on() ? 'Publicação automática: LIGADA' : 'Publicação automática: DESLIGADA (use a aba Publicar)'); };
+  async function run() {
+    if (busy) { again = true; return; } busy = true; say('⏳ publicando suas mudanças…', true);
+    try { await Store.publish(() => {}); say('✔ publicado! O site atualiza para todo mundo em ~1 min. (toque aqui para ligar/desligar o automático)'); }
+    catch (e) { say('✖ não publicou: ' + e.message, false); }
+    busy = false; if (again) { again = false; run(); }
+  }
+  const old = S.saveDraft;
+  S.saveDraft = function () { const r = old.apply(this, arguments); if (on() && ready()) { clearTimeout(tm); tm = setTimeout(run, 6000); say('✎ mudanças salvas; publicando em instantes…', true); } return r; };
+});
 </script>
 <script>/* ============ store.js — mídia pendente (IndexedDB) + publicação no GitHub ============ */
 (function () {
@@ -2196,7 +2217,14 @@ ${wheel(158, 156)}${wheel(488, 156)}
       }
       log('enviando conteúdo…');
       const text = Store.contentText();
-      await Store.putFile('content.js', btoa(unescape(encodeURIComponent(text))), 'atualiza conteúdo do livro');
+      const b64 = (t) => btoa(unescape(encodeURIComponent(t)));
+      if (document.getElementById('xc')) {
+        const url = location.href.split('#')[0].split('?')[0];
+        const src = await (await fetch(url, { cache: 'no-store' })).text();
+        if (!/<script id="xc">/.test(src)) throw new Error('Não consegui ler o index.html publicado. Recarregue o site e tente de novo.');
+        const html = src.replace(/<script id="xc">[\s\S]*?<\/script>/, () => '<script id="xc">' + text.replace(/<\/script>/g, '<\\/script>') + '<\/script>');
+        await Store.putFile('index.html', b64(html), 'atualiza o livro');
+      } else await Store.putFile('content.js', b64(text), 'atualiza conteúdo do livro');
       for (const p of paths) await Store.clear(p);
       return paths.length;
     },
